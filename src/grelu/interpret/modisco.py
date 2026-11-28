@@ -23,10 +23,22 @@ def _ism_attrs(
     num_workers: int,
     batch_size: int,
     genome: str,
+    compare_func: str = "log2FC",
 ):
     """
     Perform ISM and format the results for TF-Modisco.
+
+    compare_func controls how each mutated prediction is compared to the
+    reference prediction. "log2FC" gives -log2(mutated / reference) and
+    requires all predictions to be positive. "subtract" gives
+    reference - mutated and works for any predictions, including the
+    differences returned by Specificity(compare_func="subtract").
     """
+    if compare_func not in ["log2FC", "subtract"]:
+        raise ValueError(
+            f"compare_func must be 'log2FC' or 'subtract', got {compare_func!r}."
+        )
+
     from grelu.data.dataset import ISMDataset, SeqDataset
 
     ref_ds = SeqDataset(seqs, genome=genome)
@@ -54,8 +66,18 @@ def _ism_attrs(
     # Remove transform
     model.reset_transform()
 
-    # Get the negative log ratio
-    attrs = -np.log2(np.divide(ism_preds, ref_preds))  # B, l, 3
+    # Compare the mutated predictions to the reference predictions
+    if compare_func == "log2FC":
+        if (np.any(ref_preds <= 0)) or (np.any(ism_preds <= 0)):
+            raise ValueError(
+                "ISM with compare_func='log2FC' requires all model predictions "
+                "to be positive, but some are zero or negative. This happens, "
+                "for example, with Specificity(compare_func='subtract'). Use "
+                "ism_compare_func='subtract' instead."
+            )
+        attrs = -np.log2(np.divide(ism_preds, ref_preds))  # B, l, 3
+    else:
+        attrs = ref_preds - ism_preds  # B, l, 3
 
     # Mean over all possible mutations
     attrs = np.expand_dims(attrs.mean(-1), 1)  # B, 1, l
@@ -203,6 +225,7 @@ def run_modisco(
     method: str = "deepshap",
     correct_grad: bool = False,
     attributions: Optional[np.ndarray] = None,
+    ism_compare_func: str = "log2FC",
     **kwargs,
 ) -> None:
     """
@@ -227,6 +250,11 @@ def run_modisco(
         correct_grad: If True, gradients will be corrected using the method of Majdandzic et al.
             (PMID: 37161475). Only used with method='saliency'.
         attributions: An np.ndarray of attributions to use when method is "completed".
+        ism_compare_func: How to compare mutated and reference predictions when method
+            is "ism". "log2FC" (default) uses -log2(mutated / reference) and requires
+            all predictions to be positive. "subtract" uses reference - mutated and
+            should be used when predictions can be zero or negative, e.g. with
+            Specificity(compare_func="subtract").
         **kwargs: Additional arguments to pass to TF-Modisco.
 
     Raises:
@@ -282,6 +310,7 @@ def run_modisco(
             num_workers=num_workers,
             batch_size=batch_size,
             genome=genome,
+            compare_func=ism_compare_func,
         )
     elif method == "completed":
         print("Using completed attributions")
