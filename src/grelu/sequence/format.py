@@ -28,10 +28,16 @@ BASE_TO_INDEX_HASH: Dict[str, int] = {base: i for i, base in enumerate(ALLOWED_B
 
 INDEX_TO_BASE_HASH: Dict[int, str] = {i: base for i, base in enumerate(ALLOWED_BASES)}
 
+INTERVAL_COLUMNS: List[str] = ["chrom", "start", "end"]
+
 
 def check_intervals(df: pd.DataFrame) -> bool:
     """
     Check if a pandas dataframe contains valid genomic intervals.
+
+    The dataframe must contain the columns "chrom", "start" and "end". These
+    columns can be in any position. "chrom" must have a string or categorical
+    dtype, and "start" and "end" must have integer dtypes.
 
     Args:
         df: Dataframe to check
@@ -40,15 +46,14 @@ def check_intervals(df: pd.DataFrame) -> bool:
         Whether the dataframe contains valid genomic intervals
     """
     # Check if required columns are included
-    if df.shape[1] >= 3:
-        if np.all(df.columns[:3] == ["chrom", "start", "end"]):
-            # Check column dtypes
-            if (
-                (is_string_dtype(df.chrom) or is_categorical_dtype(df.chrom))
-                and (is_integer_dtype(df.start))
-                and (is_integer_dtype(df.end))
-            ):
-                return True
+    if all(col in df.columns for col in INTERVAL_COLUMNS):
+        # Check column dtypes
+        if (
+            (is_string_dtype(df["chrom"]) or is_categorical_dtype(df["chrom"]))
+            and (is_integer_dtype(df["start"]))
+            and (is_integer_dtype(df["end"]))
+        ):
+            return True
     return False
 
 

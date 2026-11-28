@@ -26,6 +26,7 @@ from grelu.data.preprocess import check_chrom_ends
 from grelu.data.utils import _check_multiclass, _create_task_data, _tile_positions
 from grelu.sequence.format import (
     INDEX_TO_BASE_HASH,
+    INTERVAL_COLUMNS,
     check_intervals,
     convert_input_type,
     get_input_type,
@@ -263,9 +264,9 @@ class DFSeqDataset(LabeledSeqDataset):
     ) -> None:
         # Separate the sequences and labels
         if check_intervals(df):
-            print(f"Sequences will be extracted from columns {df.columns[:3].tolist()}")
-            seqs = df.iloc[:, :3]
-            labels = df.iloc[:, 3:]
+            print(f"Sequences will be extracted from columns {INTERVAL_COLUMNS}")
+            seqs = df[INTERVAL_COLUMNS]
+            labels = df.drop(columns=INTERVAL_COLUMNS)
         else:
             print(f"Sequences will be extracted from columns {df.columns[:1].tolist()}")
             seqs = df.iloc[:, 0].tolist()

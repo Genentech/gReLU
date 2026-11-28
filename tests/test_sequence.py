@@ -25,6 +25,17 @@ def test_get_input_type():
     df = pd.DataFrame({"chrom": ["chr1", "chr2"], "start": [10, 20], "end": [20, 30]})
     assert get_input_type(df) == "intervals"
 
+    # Test dataframe input with columns in a different order
+    df_reordered = pd.DataFrame(
+        {
+            "name": ["a", "b"],
+            "end": [20, 30],
+            "chrom": ["chr1", "chr2"],
+            "start": [10, 20],
+        }
+    )
+    assert get_input_type(df_reordered) == "intervals"
+
     # Test invalid dataframe input
     df_missing_cols = pd.DataFrame({"chrom": ["chr1", "chr2"]})
     with pytest.raises(ValueError):
@@ -299,6 +310,12 @@ def test_random_generation():
 
 
 # Test Mutate functions
+    # Interval input with columns in a different order
+    intervals_reordered = intervals[["end", "chrom", "start"]]
+    out = resize(intervals_reordered, seq_len=8)
+    assert list(out.columns) == ["end", "chrom", "start"]
+    assert out[["chrom", "start", "end"]].equals(resized_intervals)
+
 
 
 def test_insert():

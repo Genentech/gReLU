@@ -197,6 +197,34 @@ def test_dfseqdataset_intervals_no_aug():
     assert np.allclose(ys.squeeze().numpy(), [0, 1])
 
 
+def test_dfseqdataset_intervals_column_order():
+    # Columns in a different order should give the same dataset as the
+    # standard chrom, start, end, labels order
+    genome = os.path.join(cwd, "files", "test_genome.fa")
+    df = pd.DataFrame(
+        {
+            "chrom": ["chr10", "chr21"],
+            "start": [100, 200],
+            "end": [110, 210],
+            "label1": [0.0, 1.0],
+            "label2": [2.0, 3.0],
+        }
+    )
+    df_reordered = df[["label1", "end", "chrom", "label2", "start"]]
+
+    ds = DFSeqDataset(df, genome=genome, rc=False, max_seq_shift=0)
+    ds_reordered = DFSeqDataset(df_reordered, genome=genome, rc=False, max_seq_shift=0)
+
+    assert ds_reordered.intervals.equals(df[["chrom", "start", "end"]])
+    assert np.all(ds_reordered.tasks.index == ["label1", "label2"])
+    assert np.allclose(ds_reordered.labels, ds.labels)
+    for i in range(len(ds)):
+        x, y = ds[i]
+        x_reordered, y_reordered = ds_reordered[i]
+        assert torch.equal(x, x_reordered)
+        assert torch.equal(y, y_reordered)
+
+
 def test_dfseqdataset_intervals_aug():
     # Augmentation: rc
 
