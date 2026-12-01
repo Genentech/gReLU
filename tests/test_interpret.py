@@ -2,6 +2,7 @@ import os
 
 import numpy as np
 import pandas as pd
+import pytest
 from torch import Tensor, nn
 
 from grelu.interpret.motifs import (
@@ -443,3 +444,56 @@ def test_shuffle_tiles():
     assert np.allclose(
         after_preds.squeeze(), np.repeat([0.5, 4 / 3], 6).reshape(2, 2, 3)
     )
+
+
+def test_ism_attrs():
+    from grelu.interpret.modisco import _ism_attrs
+    from grelu.sequence.format import convert_input_type
+
+    # The model predicts the mean of A=4, C=-2, G=0, T=0 over the sequence,
+    # so "AAA" has a positive prediction and "CCC" a negative one.
+    def ism_attrs(seqs, compare_func):
+        return _ism_attrs(
+            model,
+            seqs=seqs,
+            one_hot=convert_input_type(seqs, "one_hot"),
+            prediction_transform=None,
+            start=0,
+            end=3,
+            devices="cpu",
+            num_workers=0,
+            batch_size=64,
+            genome=None,
+            compare_func=compare_func,
+        )
+
+    # Positive predictions: mutating an A to C gives 2, to G or T gives 8/3
+    attrs = ism_attrs(["AAA"], "log2FC")
+    expected = -np.mean(np.log2([2 / 4, (8 / 3) / 4, (8 / 3) / 4]))
+    assert attrs.shape == (1, 4, 3)
+    assert np.allclose(attrs[0, 0], expected)
+    assert np.allclose(attrs[0, 1:], 0)
+
+    attrs = ism_attrs(["AAA"], "subtract")
+    assert np.allclose(attrs[0, 0], np.mean([4 - 2, 4 - 8 / 3, 4 - 8 / 3]))
+    assert np.allclose(attrs[0, 1:], 0)
+
+    # Negative predictions: log2FC is undefined, so it should raise
+    # instead of returning NaNs or attributions with the wrong sign
+    with pytest.raises(ValueError):
+        ism_attrs(["CCC"], "log2FC")
+
+    # With subtract, mutating a C raises the prediction (to 0 or -4/3),
+    # so the C bases get negative attributions
+    attrs = ism_attrs(["CCC"], "subtract")
+    expected = np.mean([-2 - 0, -2 + 4 / 3, -2 + 4 / 3])
+    assert np.all(np.isfinite(attrs))
+    assert np.allclose(attrs[0, 1], expected)
+    assert expected < 0
+
+
+def test_run_modisco_invalid_ism_compare_func():
+    from grelu.interpret.modisco import run_modisco
+
+    with pytest.raises(ValueError, match="ism_compare_func"):
+        run_modisco(model, seqs=["AAA"], method="ism", ism_compare_func="divide")

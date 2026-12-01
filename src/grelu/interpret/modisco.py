@@ -23,9 +23,15 @@ def _ism_attrs(
     num_workers: int,
     batch_size: int,
     genome: str,
+    compare_func: str = "log2FC",
 ):
     """
     Perform ISM and format the results for TF-Modisco.
+
+    compare_func: How to compare mutated and reference predictions. "log2FC"
+    (default) uses -log2(mutated / reference) and requires all predictions to
+    be positive. "subtract" uses reference - mutated and accepts any
+    predictions; the result is in the units of the model output.
     """
     from grelu.data.dataset import ISMDataset, SeqDataset
 
@@ -54,8 +60,19 @@ def _ism_attrs(
     # Remove transform
     model.reset_transform()
 
-    # Get the negative log ratio
-    attrs = -np.log2(np.divide(ism_preds, ref_preds))  # B, l, 3
+    # Compare the mutated predictions to the reference predictions
+    if compare_func == "log2FC":
+        if (np.any(ref_preds <= 0)) or (np.any(ism_preds <= 0)):
+            raise ValueError(
+                "ISM with ism_compare_func='log2FC' requires all model predictions to be "
+                "positive, but some are zero or negative. If your model outputs are on a "
+                "log scale, use ism_compare_func='subtract'. If they are on a linear "
+                "scale, make the predictions positive instead, e.g. use "
+                "Specificity(compare_func='divide') rather than 'subtract'."
+            )
+        attrs = -np.log2(np.divide(ism_preds, ref_preds))  # B, l, 3
+    else:
+        attrs = ref_preds - ism_preds  # B, l, 3
 
     # Mean over all possible mutations
     attrs = np.expand_dims(attrs.mean(-1), 1)  # B, 1, l
@@ -203,6 +220,7 @@ def run_modisco(
     method: str = "deepshap",
     correct_grad: bool = False,
     attributions: Optional[np.ndarray] = None,
+    ism_compare_func: str = "log2FC",
     **kwargs,
 ) -> None:
     """
@@ -227,11 +245,21 @@ def run_modisco(
         correct_grad: If True, gradients will be corrected using the method of Majdandzic et al.
             (PMID: 37161475). Only used with method='saliency'.
         attributions: An np.ndarray of attributions to use when method is "completed".
+        ism_compare_func: How to compare mutated and reference predictions when method
+            is "ism". "log2FC" (default) uses -log2(mutated / reference) and requires all
+            predictions to be positive. "subtract" uses reference - mutated and accepts
+            any predictions; the result is in the units of the model output.
         **kwargs: Additional arguments to pass to TF-Modisco.
 
     Raises:
         NotImplementedError: if the method is neither "deepshap", "saliency", "ism", nor "completed".
+        ValueError: if ism_compare_func is neither "log2FC" nor "subtract".
     """
+    if ism_compare_func not in ["log2FC", "subtract"]:
+        raise ValueError(
+            f"ism_compare_func must be 'log2FC' or 'subtract', got {ism_compare_func!r}."
+        )
+
     from modiscolite.io import save_hdf5
     from modiscolite.report import create_modisco_logos, report_motifs
     from modiscolite.tfmodisco import TFMoDISco
@@ -282,6 +310,7 @@ def run_modisco(
             num_workers=num_workers,
             batch_size=batch_size,
             genome=genome,
+            compare_func=ism_compare_func,
         )
     elif method == "completed":
         print("Using completed attributions")
