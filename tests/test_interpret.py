@@ -491,5 +491,9 @@ def test_ism_attrs():
     assert np.allclose(attrs[0, 1], expected)
     assert expected < 0
 
-    with pytest.raises(ValueError):
-        ism_attrs(["AAA"], "divide")
+
+def test_run_modisco_invalid_ism_compare_func():
+    from grelu.interpret.modisco import run_modisco
+
+    with pytest.raises(ValueError, match="ism_compare_func"):
+        run_modisco(model, seqs=["AAA"], method="ism", ism_compare_func="divide")
