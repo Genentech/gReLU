@@ -353,6 +353,29 @@ def test_dfseqdataset_intervals_multiclass():
     assert np.allclose(ys.squeeze().numpy(), [[1, 0], [0, 1]])
 
 
+def test_dfseqdataset_intervals_column_order():
+    # chrom, start and end are picked by name, in any order
+    df = interval_df[["label2", "end", "label1", "chrom", "start"]]
+    ds = DFSeqDataset(df, rc=False, max_seq_shift=0, genome="hg38")
+    assert (
+        (not ds.rc)
+        and (ds.n_tasks == 2)
+        and (ds.seq_len == 2)
+        and (ds.n_seqs == 2)
+        and (np.all(ds.tasks.index == ["label2", "label1"]))
+        and (ds.labels.shape == (2, 2, 1))
+        and (len(ds) == 2)
+        and (ds.intervals.equals(interval_df.iloc[:, :3]))
+    )
+    assert np.allclose(ds.labels.squeeze(), [[1, 0], [1, 1]])
+    xs, ys = list(zip(*[ds[i] for i in range(len(ds))]))
+    xs = [convert_input_type(x, "strings") for x in xs]
+    ys = torch.stack(ys)
+    assert xs == ["GT", "TA"]
+    assert ys.shape == (2, 2, 1)
+    assert np.allclose(ys.squeeze().numpy(), [[1, 0], [1, 1]])
+
+
 # Test anndata loader
 ad = anndata.AnnData(
     X=interval_df.iloc[:, [3, 4]].values.T,

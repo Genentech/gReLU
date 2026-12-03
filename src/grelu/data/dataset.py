@@ -235,7 +235,8 @@ class DFSeqDataset(LabeledSeqDataset):
 
     Args:
         df: DataFrame containing either DNA sequences in the first column or genomic
-            intervals in the first 3 columns. All remaining columns are assumed to be labels.
+            intervals. Interval columns are picked by name (chrom, start, end) in any
+            order. Remaining columns are used as labels.
         tasks: A list of task names or a pandas dataframe containing task information.
             If a dataframe is supplied, the row indices should be the task names.
         seq_len: Uniform expected length (in base pairs) for output sequences
