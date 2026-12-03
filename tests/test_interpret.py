@@ -2,6 +2,7 @@ import os
 
 import numpy as np
 import pandas as pd
+import pytest
 from torch import Tensor, nn
 
 from grelu.interpret.motifs import (
@@ -48,8 +49,43 @@ def test_trim_pwm():
         )
         + 2
     )
+    # Relative thresholding (default / backwards-compatible behavior)
     assert np.all(trim_pwm(pwm, trim_threshold=0.3) == pwm[:, 2:])
     assert np.all(trim_pwm(pwm, trim_threshold=0.01) == pwm[:, 1:])
+    assert np.all(trim_pwm(pwm, trim_threshold=0.3, relative=True) == pwm[:, 2:])
+
+    # Absolute thresholding: use the per-position score directly
+    # scores = sum(|pwm|, axis=0)
+    scores = np.sum(np.abs(pwm), axis=0)
+    abs_thresh = 0.3 * np.max(scores)
+    assert np.all(
+        trim_pwm(pwm, trim_threshold=abs_thresh, relative=False) == pwm[:, 2:]
+    )
+    assert trim_pwm(pwm, trim_threshold=abs_thresh, relative=False, return_indices=True) == (
+        2,
+        5,
+    )
+
+    # Matrix where relative and absolute thresholds diverge
+    # per-position scores: [0.1, 0.2, 1.0, 1.0, 0.15]
+    weights = np.array(
+        [
+            [0.05, 0.10, 0.50, 0.50, 0.05],
+            [0.05, 0.10, 0.50, 0.50, 0.05],
+            [0.00, 0.00, 0.00, 0.00, 0.05],
+            [0.00, 0.00, 0.00, 0.00, 0.00],
+        ]
+    )
+    # relative=True with 0.3 -> thresh=0.3 -> keep cols 2:4
+    assert np.all(trim_pwm(weights, trim_threshold=0.3, relative=True) == weights[:, 2:4])
+    # absolute with 0.15 -> keep cols 1:5
+    assert np.all(
+        trim_pwm(weights, trim_threshold=0.15, relative=False) == weights[:, 1:5]
+    )
+    # absolute with 0.3 -> keep cols 2:4
+    assert np.all(
+        trim_pwm(weights, trim_threshold=0.3, relative=False) == weights[:, 2:4]
+    )
 
 
 # Create test model
@@ -408,3 +444,56 @@ def test_shuffle_tiles():
     assert np.allclose(
         after_preds.squeeze(), np.repeat([0.5, 4 / 3], 6).reshape(2, 2, 3)
     )
+
+
+def test_ism_attrs():
+    from grelu.interpret.modisco import _ism_attrs
+    from grelu.sequence.format import convert_input_type
+
+    # The model predicts the mean of A=4, C=-2, G=0, T=0 over the sequence,
+    # so "AAA" has a positive prediction and "CCC" a negative one.
+    def ism_attrs(seqs, compare_func):
+        return _ism_attrs(
+            model,
+            seqs=seqs,
+            one_hot=convert_input_type(seqs, "one_hot"),
+            prediction_transform=None,
+            start=0,
+            end=3,
+            devices="cpu",
+            num_workers=0,
+            batch_size=64,
+            genome=None,
+            compare_func=compare_func,
+        )
+
+    # Positive predictions: mutating an A to C gives 2, to G or T gives 8/3
+    attrs = ism_attrs(["AAA"], "log2FC")
+    expected = -np.mean(np.log2([2 / 4, (8 / 3) / 4, (8 / 3) / 4]))
+    assert attrs.shape == (1, 4, 3)
+    assert np.allclose(attrs[0, 0], expected)
+    assert np.allclose(attrs[0, 1:], 0)
+
+    attrs = ism_attrs(["AAA"], "subtract")
+    assert np.allclose(attrs[0, 0], np.mean([4 - 2, 4 - 8 / 3, 4 - 8 / 3]))
+    assert np.allclose(attrs[0, 1:], 0)
+
+    # Negative predictions: log2FC is undefined, so it should raise
+    # instead of returning NaNs or attributions with the wrong sign
+    with pytest.raises(ValueError):
+        ism_attrs(["CCC"], "log2FC")
+
+    # With subtract, mutating a C raises the prediction (to 0 or -4/3),
+    # so the C bases get negative attributions
+    attrs = ism_attrs(["CCC"], "subtract")
+    expected = np.mean([-2 - 0, -2 + 4 / 3, -2 + 4 / 3])
+    assert np.all(np.isfinite(attrs))
+    assert np.allclose(attrs[0, 1], expected)
+    assert expected < 0
+
+
+def test_run_modisco_invalid_ism_compare_func():
+    from grelu.interpret.modisco import run_modisco
+
+    with pytest.raises(ValueError, match="ism_compare_func"):
+        run_modisco(model, seqs=["AAA"], method="ism", ism_compare_func="divide")
