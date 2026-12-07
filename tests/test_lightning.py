@@ -217,6 +217,22 @@ def test_lightning_model_predict_on_dataset():
     assert preds_aug.shape == (2, 6, 2, 3)
 
 
+def test_lightning_model_loaders_num_workers_zero():
+    # num_workers=0 (load data in the main process) must not be replaced
+    # by train_params["num_workers"], which defaults to 1
+    assert single_task_reg_model.train_params["num_workers"] == 1
+    assert (
+        single_task_reg_model.make_predict_loader(udataset, num_workers=0).num_workers
+        == 0
+    )
+    for make_loader in [
+        single_task_reg_model.make_train_loader,
+        single_task_reg_model.make_test_loader,
+    ]:
+        assert make_loader(ldataset, num_workers=0).num_workers == 0
+        assert make_loader(ldataset).num_workers == 1
+
+
 def test_lightning_model_predict_on_seqs():
     assert np.allclose(
         single_task_reg_model.predict_on_seqs(strings[0]),
