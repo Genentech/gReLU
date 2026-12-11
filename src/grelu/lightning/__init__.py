@@ -548,7 +548,9 @@ class LightningModel(pl.LightningModule):
             dataset,
             batch_size=batch_size or self.train_params["batch_size"],
             shuffle=True,
-            num_workers=num_workers or self.train_params["num_workers"],
+            num_workers=(
+                self.train_params["num_workers"] if num_workers is None else num_workers
+            ),
         )
 
     def make_test_loader(
@@ -565,7 +567,9 @@ class LightningModel(pl.LightningModule):
             dataset,
             batch_size=batch_size or self.train_params["batch_size"],
             shuffle=False,
-            num_workers=num_workers or self.train_params["num_workers"],
+            num_workers=(
+                self.train_params["num_workers"] if num_workers is None else num_workers
+            ),
         )
 
     def make_predict_loader(
@@ -583,7 +587,9 @@ class LightningModel(pl.LightningModule):
             dataset,
             batch_size=batch_size or self.train_params["batch_size"],
             shuffle=False,
-            num_workers=num_workers or self.train_params["num_workers"],
+            num_workers=(
+                self.train_params["num_workers"] if num_workers is None else num_workers
+            ),
         )
 
     def train_on_dataset(
