@@ -231,7 +231,11 @@ def predict_variant_effects(
     """
     # Make variant dataset
     if check_reference:
-        check_reference(variants, genome=genome)
+        # The parameter shares its name with the checker, so a direct call
+        # would try to call this boolean. Look the function up on the module.
+        import grelu.variant as variant_module
+
+        variant_module.check_reference(variants, genome=genome)
 
     print("making dataset")
     dataset = VariantDataset(
