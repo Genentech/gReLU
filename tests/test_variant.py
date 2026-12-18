@@ -47,6 +47,59 @@ def test_check_reference():
         check_reference(variants)
 
 
+def test_predict_variant_effects_check_reference(monkeypatch):
+    """check_reference=True must run the checker rather than calling the flag."""
+    calls = {}
+
+    def fake_check(variants, genome="hg38", null_string="-"):
+        calls["genome"] = genome
+        calls["n"] = len(variants)
+
+    def fake_dataset(*args, **kwargs):
+        calls["dataset"] = True
+        return object()
+
+    class Dummy:
+        def add_transform(self, prediction_transform):
+            return None
+
+        def reset_transform(self):
+            return None
+
+        def predict_on_dataset(self, dataset, **kwargs):
+            return "preds"
+
+    monkeypatch.setattr("grelu.variant.check_reference", fake_check)
+    monkeypatch.setattr("grelu.variant.VariantDataset", fake_dataset)
+
+    variants = pd.DataFrame(
+        {"chrom": ["chr1"], "pos": [100], "ref": ["A"], "alt": ["C"]}
+    )
+    out = predict_variant_effects(
+        variants,
+        Dummy(),
+        seq_len=8,
+        genome="testhg",
+        check_reference=True,
+        compare_func=None,
+        return_ad=False,
+    )
+    assert out == "preds"
+    assert calls == {"genome": "testhg", "n": 1, "dataset": True}
+
+    calls.clear()
+    predict_variant_effects(
+        variants,
+        Dummy(),
+        seq_len=8,
+        genome="testhg",
+        check_reference=False,
+        compare_func=None,
+        return_ad=False,
+    )
+    assert calls == {"dataset": True}
+
+
 def test_predict_variant_effects():
     model = LightningModel(
         model_params={
